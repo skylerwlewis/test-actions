@@ -11,6 +11,16 @@ name: E2E Tests (Preview)
 on:
   workflow_call:
     inputs:
+      worker-name:
+        description: Cloudflare Worker name. When set, the workflow derives the branch Preview URL.
+        type: string
+        required: false
+        default: ''
+      preview-subdomain:
+        description: Cloudflare workers.dev subdomain, such as team-skyler.
+        type: string
+        required: false
+        default: ''
       node-version:
         description: Node.js version to use.
         type: string
@@ -88,6 +98,18 @@ jobs:
                 const url = urlMatch?.[1];
                 if (!url) throw new Error(`Could not parse preview URL.\nFull comment:\n${cfComment.body}`);
                 core.info(`Found preview URL: ${url}`);
+                core.setOutput('url', url);
+                return;
+              }
+              const workerName = '${{ inputs.worker-name }}'.trim();
+              const subdomain = '${{ inputs.preview-subdomain }}'.trim();
+              if (workerName && subdomain) {
+                const previewName = context.payload.pull_request.head.ref
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, '-')
+                  .replace(/^-+|-+$/g, '');
+                const url = `https://${previewName}-${workerName}.${subdomain}.workers.dev`;
+                core.info(`Using branch preview URL: ${url}`);
                 core.setOutput('url', url);
                 return;
               }

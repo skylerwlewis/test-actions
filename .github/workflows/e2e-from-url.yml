@@ -117,9 +117,12 @@ jobs:
             // Check runs created via GITHUB_TOKEN can't link to this run through details_url,
             // and check_run-triggered runs don't appear on the PR, so link it explicitly.
             const runLink = `[workflow run ${context.runId}](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;
+            const previewUrl = process.env.BASE_URL || '${{ inputs.base-url }}';
             const body = [
               marker,
               `## ${heading}`,
+              '',
+              `Preview: [${previewUrl}](${previewUrl})`,
               '',
               '| | Count |',
               '|---|---|',
@@ -156,7 +159,7 @@ jobs:
                 external_id: String(context.runId),
                 output: {
                   title: failed > 0 ? `${failed} test(s) failed` : `${passed} test(s) passed`,
-                  summary: `Passed: ${passed} | Failed: ${failed} | Flaky: ${flaky} | Skipped: ${skipped} | Logs: ${runLink}`,
+                  summary: `Preview: [${previewUrl}](${previewUrl}) | Passed: ${passed} | Failed: ${failed} | Flaky: ${flaky} | Skipped: ${skipped} | Logs: ${runLink}`,
                   text: [
                     '| | Count |',
                     '|---|---|',
