@@ -103,7 +103,12 @@ jobs:
               }
               const workerName = '${{ inputs.worker-name }}'.trim();
               const subdomain = '${{ inputs.preview-subdomain }}'.trim();
-              if (workerName && subdomain) {
+              const deploymentSucceeded = cfComments.some(c =>
+                c.body.includes('Deployment successful') ||
+                c.body.includes('Build completed') ||
+                c.body.includes('Build completed successfully')
+              );
+              if (deploymentSucceeded && workerName && subdomain) {
                 const previewName = context.payload.pull_request.head.ref
                   .toLowerCase()
                   .replace(/[^a-z0-9]+/g, '-')
