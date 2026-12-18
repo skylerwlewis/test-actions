@@ -17,6 +17,22 @@ name: Find Preview for Check Run
 
 on:
   workflow_call:
+    inputs:
+      worker-name:
+        description: Cloudflare Worker name. When set, the workflow derives the branch Preview URL.
+        type: string
+        required: false
+        default: ''
+      preview-subdomain:
+        description: Cloudflare workers.dev subdomain, such as team-skyler.
+        type: string
+        required: false
+        default: ''
+      preview-name:
+        description: Override for the Cloudflare Preview name. Defaults to the PR head branch.
+        type: string
+        required: false
+        default: ''
     outputs:
       pr-number:
         description: >
@@ -113,6 +129,28 @@ jobs:
               core.info(`Found preview URL in check run output: ${summaryMatch[1]}`);
               core.setOutput('preview-url', summaryMatch[1]);
               return;
+            }
+
+            // Newer Cloudflare Workers Builds check runs and bot comments omit
+            // the preview URL. Workers provides stable branch URLs in the form:
+            // <preview-name>-<worker-name>.<subdomain>.workers.dev
+            // Callers may provide worker/subdomain inputs; existing callers keep
+            // the legacy check/comment fallbacks below.
+            const workerName = '${{ inputs.worker-name }}'.trim();
+            const subdomain = '${{ inputs.preview-subdomain }}'.trim();
+            if (workerName && subdomain) {
+              const configuredName = '${{ inputs.preview-name }}'.trim();
+              const branchName = configuredName || pr.head?.ref || pr.head?.sha || '';
+              const previewName = branchName
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '');
+              if (previewName) {
+                const url = `https://${previewName}-${workerName}.${subdomain}.workers.dev`;
+                core.info(`Derived branch preview URL: ${url}`);
+                core.setOutput('preview-url', url);
+                return;
+              }
             }
 
             // Fallback: in case Cloudflare ever omits the URL from the check
