@@ -12,14 +12,15 @@ name: Find Preview for Check Run
 #   skips; the check_run event handles it when the build completes.
 #
 # The URL is read directly from the build check's own output (no wait
-# required), falling back to the bot's PR comment if it's ever missing from the
-# check run output. Returns empty outputs if no matching PR or URL is found.
+# required), or derived from the preview slug in Cloudflare's build details URL.
+# Legacy bot comments remain a fallback. Returns empty outputs if no matching
+# PR or URL is found.
 
 on:
   workflow_call:
     inputs:
       worker-name:
-        description: Cloudflare Worker name. When set, the workflow derives the branch Preview URL.
+        description: Cloudflare Worker name. When set, derives the URL using the build's preview slug.
         type: string
         required: false
         default: ''
@@ -29,7 +30,7 @@ on:
         required: false
         default: ''
       preview-name:
-        description: Override for the Cloudflare Preview name. Defaults to the PR head branch.
+        description: Override for the Cloudflare Preview slug. Defaults to the build's slug, then the PR head branch.
         type: string
         required: false
         default: ''
@@ -68,6 +69,10 @@ jobs:
       - name: Find open PR and Cloudflare preview URL
         id: find
         uses: actions/github-script@v7
+        env:
+          WORKER_NAME: ${{ inputs.worker-name }}
+          PREVIEW_SUBDOMAIN: ${{ inputs.preview-subdomain }}
+          PREVIEW_NAME: ${{ inputs.preview-name }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -131,22 +136,28 @@ jobs:
               return;
             }
 
-            // Newer Cloudflare Workers Builds check runs and bot comments omit
-            // the preview URL. Workers provides stable branch URLs in the form:
-            // <preview-name>-<worker-name>.<subdomain>.workers.dev
-            // Callers may provide worker/subdomain inputs; existing callers keep
-            // the legacy check/comment fallbacks below.
-            const workerName = '${{ inputs.worker-name }}'.trim();
-            const subdomain = '${{ inputs.preview-subdomain }}'.trim();
+            // Cloudflare can shorten long branch names. Read the actual slug
+            // from the build check instead of reproducing its naming algorithm.
+            const workerName = process.env.WORKER_NAME.trim();
+            const subdomain = process.env.PREVIEW_SUBDOMAIN.trim();
             if (workerName && subdomain) {
-              const configuredName = '${{ inputs.preview-name }}'.trim();
-              const branchName = configuredName || pr.head?.ref || pr.head?.sha || '';
-              const previewName = branchName
+              const configuredName = process.env.PREVIEW_NAME.trim();
+              const details = checkRun.details_url ? new URL(checkRun.details_url) : null;
+              const buildPreview = details?.hostname === 'dash.cloudflare.com'
+                ? details.pathname.match(/\/workers\/services\/view\/([^/]+)\/[^/]+\/previews\/([^/]+)\/builds\/[^/]+\/?$/)
+                : null;
+              const buildSlug = buildPreview?.[1] === workerName ? buildPreview[2] : '';
+              const branchName = pr.head?.ref || '';
+              const previewName = configuredName || buildSlug || branchName
                 .toLowerCase()
                 .replace(/[^a-z0-9]+/g, '-')
                 .replace(/^-+|-+$/g, '');
               if (previewName) {
-                const url = `https://${previewName}-${workerName}.${subdomain}.workers.dev`;
+                const label = `${previewName}-${workerName}`;
+                if (label.length > 63) {
+                  throw new Error('Preview hostname exceeds 63 characters; Cloudflare build metadata must supply its actual shortened preview slug, or set preview-name explicitly.');
+                }
+                const url = `https://${label}.${subdomain}.workers.dev`;
                 core.info(`Derived branch preview URL: ${url}`);
                 core.setOutput('preview-url', url);
                 return;
