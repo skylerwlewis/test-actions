@@ -33,4 +33,26 @@ node --test .github/tests/*.test.mts
 ```
 
 Tests execute the workflow's actual inline finder script with mocked GitHub
-responses, covering long branch slugs and legacy discovery paths.
+responses, covering long branch slugs and legacy discovery paths. The release
+script runs against a temporary local Git remote.
+
+## Releasing
+
+After merging to `main`, run the **Release** workflow on `main` from the Actions
+tab, or:
+
+```sh
+gh workflow run release.yml --ref main -f bump=patch # or minor, major
+```
+
+It increases the latest `vX.Y.Z` tag and tags the tip of `main`. For example,
+from `v1.5.3`:
+
+| `bump` | New tags | Moved tags |
+|---|---|---|
+| `patch` | `v1.5.4` | `v1.5`, `v1` |
+| `minor` | `v1.6.0`, `v1.6` | `v1` |
+| `major` | `v2.0.0`, `v2.0`, `v2` | none |
+
+A moved tag is created if it does not exist. The run fails without changing any
+tag if the commit is already released or is no longer the tip of `main`.
