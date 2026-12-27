@@ -11,11 +11,11 @@ const scriptBlock = workflow.match(/          script: \|\n((?: {12}[^\n]*\n|\n)+
 assert.ok(scriptBlock, 'The preview finder must have an inline script');
 const script = scriptBlock.replace(/^ {12}/gm, '');
 
-const sha = '03af00b783c7a075b9a7fc9e3dbe44bd8b936d52';
-const branch = 'dependabot/npm_and_yarn/all-dependencies-e4ac0a6742';
+const sha = '0123456789abcdef0123456789abcdef01234567';
+const branch = 'dependabot/npm_and_yarn/all-dependencies-0123456789';
 const slug = 'dependabot-npm-and-yarn-all-dependencies';
-const worker = 'rebalancing-calculator';
-const subdomain = 'team-skyler';
+const worker = 'example-preview-worker';
+const subdomain = 'example-team';
 const expectedUrl = `https://${slug}-${worker}.${subdomain}.workers.dev`;
 const detailsUrl = `https://dash.cloudflare.com/account/workers/services/view/${worker}/production/previews/${slug}/builds/build-id`;
 
@@ -39,7 +39,7 @@ const findPreview = async ({
     details_url: details,
     output: { summary },
   };
-  const pr = { number: 145, head: { sha, ref: headBranch } };
+  const pr = { number: 1, head: { sha, ref: headBranch } };
   await runInNewContext(`(async () => {\n${script}\n})()`, {
     URL,
     process: {
@@ -76,7 +76,7 @@ const findPreview = async ({
 };
 
 for (const event of ['check_run', 'pull_request']) {
-  test(`${event}: uses Cloudflare's actual slug for PR 145's long Dependabot branch`, async () => {
+  test(`${event}: uses Cloudflare's actual slug for a long Dependabot branch`, async () => {
     const outputs = await findPreview({ event });
     assert.equal(outputs['preview-url'], expectedUrl);
     assert.equal(outputs['head-sha'], sha);

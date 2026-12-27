@@ -17,7 +17,7 @@ on:
         required: false
         default: ''
       preview-subdomain:
-        description: Cloudflare workers.dev subdomain, such as team-skyler.
+        description: Cloudflare workers.dev subdomain, such as example-team.
         type: string
         required: false
         default: ''
