@@ -48,5 +48,5 @@ git push --atomic origin \
   "+$head:refs/tags/$minor_tag" \
   "+$head:refs/tags/$major_tag"
 
-echo "Released \`$full_tag\` (previously \`$latest\`): \`$full_tag\`, \`$minor_tag\`, and \`$major_tag\` now point to $head." \
-  >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+echo "Released \`$full_tag\` (previously \`$latest\`): \`$full_tag\`, \`$minor_tag\`, and \`$major_tag\` now point to $head." |
+  tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
