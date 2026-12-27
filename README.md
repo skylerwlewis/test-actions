@@ -24,17 +24,24 @@ Finding a URL creates an in-progress GitHub check. The separate
 The branch preview URL serves the branch's latest deployment, not an immutable
 commit deployment.
 
-## Regression tests
+## Projects in a subdirectory
 
-Requires Node.js 24. No dependency installation is needed:
+The typecheck, lint, unit test, `e2e-ci.yml`, and `e2e-from-url.yml` workflows
+accept `working-directory` for an npm project outside the repository root.
+
+## Tests
+
+Script tests run the workflows' actual inline scripts with mocked GitHub
+responses, and the release script against a temporary local Git remote. They
+require Node.js 24 and no dependency installation:
 
 ```sh
 node --test .github/tests/*.test.mts
 ```
 
-Tests execute the workflow's actual inline finder script with mocked GitHub
-responses, covering long branch slugs and legacy discovery paths. The release
-script runs against a temporary local Git remote.
+On pull requests, `smoke.yml` also runs the PR's version of the reusable
+workflows against the sample apps in `.github/fixtures`, with a mocked Cloudflare
+build, and checks the comments and check run they produce.
 
 ## Releasing
 
