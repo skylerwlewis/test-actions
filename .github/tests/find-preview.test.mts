@@ -1,28 +1,39 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { inlineScript } from './inline-script.mts';
 
-const workflow = readFileSync(
-  new URL('../workflows/find-preview-for-check-run.yml', import.meta.url),
-  'utf8',
-);
-const scriptBlock = workflow.match(/          script: \|\n((?: {12}[^\n]*\n|\n)+)/)?.[1];
-assert.ok(scriptBlock, 'The preview finder must have an inline script');
-const script = scriptBlock.replace(/^ {12}/gm, '');
+const script = inlineScript('find-preview-for-check-run.yml', 'Find open PR and Cloudflare preview URL');
 
 const sha = '0123456789abcdef0123456789abcdef01234567';
 const branch = 'dependabot/npm_and_yarn/all-dependencies-0123456789';
-const slug = 'dependabot-npm-and-yarn-all-dependencies';
+const slug = 'dependabot-npm-and-yarn-all-depende-abcd';
 const worker = 'example-preview-worker';
 const subdomain = 'example-team';
 const expectedUrl = `https://${slug}-${worker}.${subdomain}.workers.dev`;
 const detailsUrl = `https://dash.cloudflare.com/account/workers/services/view/${worker}/production/previews/${slug}/builds/build-id`;
 
+// Cloudflare reports builds in two formats. Workers with versioned previews list
+// their URLs in the check summary. Others only expose the preview's slug, in the
+// check's details URL.
+const slugSummary = `
+Build ID: [build-id](${detailsUrl})
+Script: [${worker}](https://dash.cloudflare.com/account/workers/services/view/${worker}/production)
+`;
+const versionedUrl = `https://01234567-${worker}.${subdomain}.workers.dev`;
+const versionedDetailsUrl = `https://dash.cloudflare.com/account/workers/services/view/${worker}/production/builds/build-id`;
+const versionedSummary = `
+Build ID: [build-id](${versionedDetailsUrl})
+Script: [${worker}](https://dash.cloudflare.com/account/workers/services/view/${worker}/production)
+Version ID: 01234567-89ab-cdef-0123-456789abcdef
+Preview URL: ${versionedUrl}
+Preview Alias URL: https://${slug}-${worker}.${subdomain}.workers.dev
+`;
+
 const findPreview = async ({
   event = 'check_run',
   details = detailsUrl,
-  summary = '',
+  summary = slugSummary,
   comment = '',
   headBranch = branch,
   configuredName = '',
@@ -94,10 +105,22 @@ test('honors an explicit preview-name override', async () => {
   assert.equal(outputs['preview-url'], `https://custom-preview-${worker}.${subdomain}.workers.dev`);
 });
 
-test('retains the legacy check-output URL ahead of derived URLs', async () => {
-  const url = `https://commit-${worker}.${subdomain}.workers.dev`;
-  const outputs = await findPreview({ summary: `Preview URL: ${url}` });
-  assert.equal(outputs['preview-url'], url);
+for (const event of ['check_run', 'pull_request']) {
+  test(`${event}: uses the versioned preview URL from the check summary without inputs`, async () => {
+    const outputs = await findPreview({
+      event,
+      details: versionedDetailsUrl,
+      summary: versionedSummary,
+      configuredWorker: '',
+      configuredSubdomain: '',
+    });
+    assert.equal(outputs['preview-url'], versionedUrl);
+  });
+}
+
+test('prefers the check summary URL over a derived URL', async () => {
+  const outputs = await findPreview({ summary: versionedSummary });
+  assert.equal(outputs['preview-url'], versionedUrl);
 });
 
 test('retains the legacy Commit Preview URL without new inputs', async () => {

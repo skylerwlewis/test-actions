@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: '24'
+      working-directory:
+        description: Directory of the npm project, relative to the repository root.
+        type: string
+        required: false
+        default: '.'
 
 jobs:
   lint:
@@ -15,11 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
       - run: npm ci
       - run: npm run lint
