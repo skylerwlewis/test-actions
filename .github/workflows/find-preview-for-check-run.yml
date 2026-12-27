@@ -68,7 +68,7 @@ jobs:
     steps:
       - name: Find open PR and Cloudflare preview URL
         id: find
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           WORKER_NAME: ${{ inputs.worker-name }}
           PREVIEW_SUBDOMAIN: ${{ inputs.preview-subdomain }}
@@ -196,7 +196,7 @@ jobs:
       - name: Create in-progress check run on PR
         id: create-check
         if: steps.find.outputs.preview-url != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           HEAD_SHA: ${{ steps.find.outputs.head-sha }}
         with:
