@@ -1,0 +1,188 @@
+name: Smoke tests
+
+# Runs this PR's version of the reusable workflows against the sample apps in
+# .github/fixtures, then checks the comments and check run they produced.
+#
+# Cloudflare is mocked with a check run whose preview URL is a localhost address
+# that the sample app serves itself. GITHUB_TOKEN can neither set a check run's
+# details_url nor trigger check_run workflows, so find-preview.test.mts covers
+# slug-based previews and check_run events instead.
+
+on:
+  pull_request:
+
+concurrency:
+  group: smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    strategy:
+      matrix:
+        app: [jest-app, vitest-app]
+    uses: ./.github/workflows/typecheck.yml
+    with:
+      working-directory: .github/fixtures/${{ matrix.app }}
+
+  lint:
+    strategy:
+      matrix:
+        app: [jest-app, vitest-app]
+    uses: ./.github/workflows/lint.yml
+    with:
+      working-directory: .github/fixtures/${{ matrix.app }}
+
+  prepare:
+    name: Mock Cloudflare build
+    # Forks get a read-only token, which cannot post results.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+
+            // Blank earlier results so stale ones can't satisfy the final check.
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pr.number, per_page: 100,
+            });
+            for (const comment of comments.filter(c => c.user.login === 'github-actions[bot]')) {
+              const marker = comment.body.split('\n')[0];
+              await github.rest.issues.updateComment({
+                owner, repo, comment_id: comment.id, body: `${marker}\nSmoke tests are running.`,
+              });
+            }
+
+            // The finder skips commits that already have a preview check, which
+            // would otherwise break re-runs.
+            const { data } = await github.rest.checks.listForRef({
+              owner, repo, ref: pr.head.sha, check_name: 'E2E Tests (Preview)', per_page: 100,
+            });
+            for (const check of data.check_runs) {
+              await github.rest.checks.update({
+                owner, repo, check_run_id: check.id,
+                name: 'E2E Tests (Preview) - superseded', conclusion: 'neutral',
+              });
+            }
+
+            await github.rest.checks.create({
+              owner, repo,
+              name: 'Workers Builds: example-preview-worker',
+              head_sha: pr.head.sha,
+              conclusion: 'success',
+              output: {
+                title: 'Workers Builds: example-preview-worker',
+                summary: 'Mocked by smoke.yml.\nPreview URL: http://localhost:4321\nPreview Alias URL: http://localhost:4322\n',
+              },
+            });
+
+  jest:
+    needs: prepare
+    uses: ./.github/workflows/unit-tests-jest.yml
+    with:
+      working-directory: .github/fixtures/jest-app
+    permissions:
+      pull-requests: write
+      contents: read
+
+  vitest:
+    needs: prepare
+    uses: ./.github/workflows/unit-tests-vitest.yml
+    with:
+      working-directory: .github/fixtures/vitest-app
+    permissions:
+      pull-requests: write
+      contents: read
+
+  e2e-ci:
+    needs: prepare
+    uses: ./.github/workflows/e2e-ci.yml
+    with:
+      working-directory: .github/fixtures/vitest-app
+    permissions:
+      pull-requests: write
+      contents: read
+
+  find-preview:
+    needs: prepare
+    uses: ./.github/workflows/find-preview-for-check-run.yml
+    permissions:
+      pull-requests: read
+      contents: read
+      checks: write
+
+  e2e-preview:
+    needs: find-preview
+    uses: ./.github/workflows/e2e-from-url.yml
+    with:
+      base-url: ${{ needs.find-preview.outputs.preview-url }}
+      pr-number: ${{ fromJSON(needs.find-preview.outputs.pr-number) }}
+      checkout-ref: ${{ needs.find-preview.outputs.head-sha }}
+      check-run-id: ${{ needs.find-preview.outputs.check-run-id }}
+      working-directory: .github/fixtures/vitest-app
+    permissions:
+      issues: write
+      pull-requests: write
+      contents: read
+      checks: write
+
+  verify:
+    name: Verify reported results
+    needs: [jest, vitest, e2e-ci, find-preview, e2e-preview]
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          PREVIEW: ${{ toJSON(needs.find-preview.outputs) }}
+        with:
+          script: |
+            const assert = require('assert/strict');
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+
+            const preview = JSON.parse(process.env.PREVIEW);
+            assert.equal(preview['preview-url'], 'http://localhost:4321');
+            assert.equal(preview['pr-number'], String(pr.number));
+            assert.equal(preview['head-sha'], pr.head.sha);
+
+            const { data: check } = await github.rest.checks.get({
+              owner, repo, check_run_id: Number(preview['check-run-id']),
+            });
+            assert.equal(check.name, 'E2E Tests (Preview)');
+            assert.equal(check.conclusion, 'success');
+            assert.equal(check.output.title, '2 test(s) passed');
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pr.number, per_page: 100,
+            });
+            const expected = [
+              ['<!-- jest-test-results -->', '✅ Unit Test Results', 2],
+              ['<!-- vitest-test-results -->', '✅ Unit Test Results', 3],
+              ['<!-- playwright-ci-results -->', '✅ E2E Test Results (CI Build)', 2],
+              ['<!-- playwright-preview-results -->', '✅ E2E Test Results (Preview)', 2],
+            ];
+            for (const [marker, heading, passed] of expected) {
+              const matches = comments.filter(c => c.body.includes(marker));
+              assert.equal(matches.length, 1, `Expected one ${marker} comment, found ${matches.length}`);
+              for (const text of [
+                `## ${heading}`,
+                `| ✅ Passed | ${passed} |`,
+                '| ❌ Failed | 0 |',
+                '| ⏭️ Skipped | 1 |',
+                `| **Total** | **${passed + 1}** |`,
+              ]) {
+                assert.ok(matches[0].body.includes(text), `${marker} is missing "${text}":\n${matches[0].body}`);
+              }
+            }
+            core.info('Every workflow reported the expected results.');
