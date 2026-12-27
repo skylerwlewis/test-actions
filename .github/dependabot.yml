@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"
     groups:
       # `applies-to` defaults to `version-updates`, so without the second group
       # below Dependabot raises security-update PRs one-per-dependency,
@@ -16,3 +16,18 @@ updates:
         applies-to: security-updates
         patterns:
           - "*" # Groups every security update into one single PR
+  # The sample apps used by smoke.yml.
+  - package-ecosystem: "npm"
+    directories:
+      - "/.github/fixtures/*"
+    schedule:
+      interval: "daily"
+    groups:
+      all-dependencies:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      all-security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
