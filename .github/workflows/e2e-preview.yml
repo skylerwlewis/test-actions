@@ -17,7 +17,7 @@ on:
         required: false
         default: ''
       preview-subdomain:
-        description: Cloudflare workers.dev subdomain, such as team-skyler.
+        description: Cloudflare workers.dev subdomain, such as example-team.
         type: string
         required: false
         default: ''
@@ -134,6 +134,7 @@ jobs:
         timeout-minutes: 15
 
       - name: Run E2E tests against Cloudflare preview
+        id: tests
         timeout-minutes: 20
         run: npm run test:e2e
         env:
@@ -145,6 +146,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           RESULTS_FILE: test-results/playwright-results.json
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
           COMMENT_MARKER: '<!-- playwright-preview-results -->'
           LABEL: Preview
         with:
@@ -162,7 +164,13 @@ jobs:
               skipped = r.stats?.skipped ?? 0;
               total = passed + failed + flaky + skipped;
             }
-            const icon = failed > 0 ? '❌' : '✅';
+            // Counts alone can't prove success: they are all zero when the install
+            // fails or the runner crashes before writing results.
+            const ok = process.env.TEST_OUTCOME === 'success';
+            const icon = ok ? '✅' : '❌';
+            const incomplete = !ok && failed === 0
+              ? ['', 'The run failed without reporting a failing test. Check the workflow logs.']
+              : [];
             const heading = label
               ? `${icon} E2E Test Results (${label})`
               : `${icon} E2E Test Results`;
@@ -188,6 +196,7 @@ jobs:
               `| 🔁 Flaky | ${flaky} |`,
               `| ⏭️ Skipped | ${skipped} |`,
               `| **Total** | **${total}** |`,
+              ...incomplete,
             ].join('\n');
             const { owner, repo } = context.repo;
             const prNumber = context.payload.pull_request.number;

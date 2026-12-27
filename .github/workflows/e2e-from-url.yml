@@ -41,6 +41,11 @@ on:
         type: string
         required: false
         default: ''
+      working-directory:
+        description: Directory of the npm project, relative to the repository root.
+        type: string
+        required: false
+        default: '.'
 
 jobs:
   e2e-from-url:
@@ -55,6 +60,9 @@ jobs:
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       PLAYWRIGHT_CHANNEL: ${{ inputs.playwright-channel }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,11 +72,13 @@ jobs:
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
 
       - run: npm ci
         timeout-minutes: 15
 
       - name: Run E2E tests against preview URL
+        id: tests
         timeout-minutes: 20
         run: npm run test:e2e
         env:
@@ -79,7 +89,8 @@ jobs:
         if: always()
         uses: actions/github-script@v7
         env:
-          RESULTS_FILE: test-results/playwright-results.json
+          RESULTS_FILE: ${{ inputs.working-directory }}/test-results/playwright-results.json
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
           COMMENT_MARKER: '<!-- playwright-preview-results -->'
           LABEL: Preview
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -99,7 +110,13 @@ jobs:
               skipped = r.stats?.skipped ?? 0;
               total = passed + failed + flaky + skipped;
             }
-            const icon = failed > 0 ? '❌' : '✅';
+            // Counts alone can't prove success: they are all zero when the install
+            // fails or the runner crashes before writing results.
+            const ok = process.env.TEST_OUTCOME === 'success';
+            const icon = ok ? '✅' : '❌';
+            const incomplete = !ok && failed === 0
+              ? ['', 'The run failed without reporting a failing test. Check the workflow logs.']
+              : [];
             const heading = label
               ? `${icon} E2E Test Results (${label})`
               : `${icon} E2E Test Results`;
@@ -131,6 +148,7 @@ jobs:
               `| 🔁 Flaky | ${flaky} |`,
               `| ⏭️ Skipped | ${skipped} |`,
               `| **Total** | **${total}** |`,
+              ...incomplete,
               '',
               `Logs: ${runLink}`,
             ].join('\n');
@@ -154,11 +172,11 @@ jobs:
                 owner, repo,
                 check_run_id: checkRunId,
                 status: 'completed',
-                conclusion: failed > 0 ? 'failure' : 'success',
+                conclusion: ok ? 'success' : 'failure',
                 completed_at: new Date().toISOString(),
                 external_id: String(context.runId),
                 output: {
-                  title: failed > 0 ? `${failed} test(s) failed` : `${passed} test(s) passed`,
+                  title: ok ? `${passed} test(s) passed` : failed > 0 ? `${failed} test(s) failed` : 'Test run failed',
                   summary: `Preview: [${previewUrl}](${previewUrl}) | Passed: ${passed} | Failed: ${failed} | Flaky: ${flaky} | Skipped: ${skipped} | Logs: ${runLink}`,
                   text: [
                     '| | Count |',
@@ -180,5 +198,5 @@ jobs:
         if: failure()
         with:
           name: playwright-report-preview
-          path: playwright-report/
+          path: ${{ inputs.working-directory }}/playwright-report/
           retention-days: 7

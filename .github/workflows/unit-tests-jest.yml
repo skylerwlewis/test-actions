@@ -16,7 +16,7 @@ on:
         required: false
         default: npm run test -- --json --outputFile=test-results/jest-results.json
       results-file:
-        description: Path to the jest JSON results file.
+        description: Path to the jest JSON results file, relative to working-directory.
         type: string
         required: false
         default: test-results/jest-results.json
@@ -25,6 +25,11 @@ on:
         type: string
         required: false
         default: '<!-- jest-test-results -->'
+      working-directory:
+        description: Directory of the npm project, relative to the repository root.
+        type: string
+        required: false
+        default: '.'
 
 jobs:
   unit-tests:
@@ -33,26 +38,34 @@ jobs:
     permissions:
       pull-requests: write
       contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
       - run: npm ci
       - run: mkdir -p test-results
-      - run: ${{ inputs.test-command }}
+      - name: Run unit tests
+        id: tests
+        run: ${{ inputs.test-command }}
       - name: Report unit test results
         if: always()
         uses: actions/github-script@v7
         env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
           RESULTS_FILE: ${{ inputs.results-file }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
           COMMENT_MARKER: ${{ inputs.comment-marker }}
           HEADING: Unit Test Results
         with:
           script: |
             const fs = require('fs');
-            const file = process.env.RESULTS_FILE;
+            const file = require('path').resolve(process.env.WORKING_DIRECTORY, process.env.RESULTS_FILE);
             const marker = process.env.COMMENT_MARKER;
             const heading = process.env.HEADING;
             let passed = 0, failed = 0, skipped = 0, total = 0;
@@ -63,7 +76,13 @@ jobs:
               skipped = r.numPendingTests;
               total = r.numTotalTests;
             }
-            const icon = failed > 0 ? '❌' : '✅';
+            // Counts alone can't prove success: they are all zero when the install
+            // fails or the runner crashes before writing results.
+            const ok = process.env.TEST_OUTCOME === 'success';
+            const icon = ok ? '✅' : '❌';
+            const incomplete = !ok && failed === 0
+              ? ['', 'The run failed without reporting a failing test. Check the workflow logs.']
+              : [];
             await core.summary
               .addHeading(`${icon} ${heading}`)
               .addTable([
@@ -84,6 +103,7 @@ jobs:
               `| ❌ Failed | ${failed} |`,
               `| ⏭️ Skipped | ${skipped} |`,
               `| **Total** | **${total}** |`,
+              ...incomplete,
             ].join('\n');
             const { owner, repo } = context.repo;
             const prNumber = context.payload.pull_request.number;

@@ -1,0 +1,33 @@
+name: Release
+run-name: Release (${{ inputs.bump }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to increase from the latest release.
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    name: Tag release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # The next version is computed from all existing tags.
+      - name: Create and move version tags
+        run: .github/scripts/release.sh "$BUMP"
+        env:
+          BUMP: ${{ inputs.bump }}
